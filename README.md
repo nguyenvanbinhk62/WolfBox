@@ -121,9 +121,3 @@ Chạy kiểm thử: `python -m unittest discover -s tests`
 ## Đóng góp
 
 Xem [CONTRIBUTING.md](CONTRIBUTING.md) và [SECURITY.md](SECURITY.md). Lịch sử thay đổi nằm trong [CHANGES.md](CHANGES.md).
-
-## Giấy phép và ghi công
-
-WolfBox phát hành theo [GNU GPL v3.0](LICENSE). Đây là bản sửa đổi từ tháng 12/2026 của [VietDroid](https://github.com/svfuns/Vietdroid) (commit `4dfbaca`), © 2026 Vietdroid.com.
-
-WolfBox không liên kết với Google, VietDroid hay hãng thiết bị WOLFBOX. Android và Google Play là nhãn hiệu của Google LLC.
