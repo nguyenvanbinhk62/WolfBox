@@ -1,0 +1,5 @@
+certifi==2026.11.20
+pillow==13.0.0
+pywebview==6.2.1
+pyobjc-framework-Cocoa==13.1; sys_platform == "darwin"
+pyobjc-framework-WebKit==13.1; sys_platform == "darwin"

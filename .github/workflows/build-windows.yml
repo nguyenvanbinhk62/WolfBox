@@ -1,0 +1,102 @@
+name: Build WolfBox (Windows x64 Installer)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional version override (leave blank to read APP_VERSION from WolfBox.pyw)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - production
+    paths:
+      - 'WolfBox.pyw'
+      - 'liquid_glass_ui.py'
+      - 'keymapper.py'
+      - 'WolfBox.png'
+      - 'WolfBox.ico'
+      - 'WolfBox-ui.png'
+      - 'WolfBox-glow.png'
+      - 'android_setup.py'
+      - 'boot_model.py'
+      - 'proxy_bridge.py'
+      - 'radio.py'
+      - 'updater.py'
+      - 'app_config.py'
+      - 'backgrounds.py'
+      - 'archive_safety.py'
+      - 'secret_store.py'
+      - 'installer/build-installer.ps1'
+      - 'installer/WolfBox.iss'
+      - 'installer/LICENSE_VI.txt'
+      - 'installer/Vietnamese.isl'
+      - '.github/workflows/build-windows.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Build Windows x64 Installer
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python build dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Ensure Inno Setup 6 is available
+        shell: pwsh
+        run: |
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+          }
+          $iscc = @(
+            'C:\Program Files (x86)\Inno Setup 6\ISCC.exe',
+            'C:\Program Files\Inno Setup 6\ISCC.exe'
+          ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $iscc) { throw 'ISCC.exe not found after install' }
+          Write-Host "Using Inno Setup: $iscc"
+
+      - name: Verify Python modules before packaging
+        shell: pwsh
+        run: |
+          python -c "import webview, PIL, liquid_glass_ui, keymapper, android_setup, boot_model, updater; print('WINDOWS_BUILD_IMPORTS_OK')"
+
+      - name: Build WolfBox Windows Installer (.exe)
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          $ver = $env:INPUT_VERSION
+          if ($ver) {
+            powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -Version $ver -SkipSign
+          } else {
+            powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1 -SkipSign
+          }
+
+      - name: Upload Windows Installer artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: WolfBox-Windows-x64
+          path: |
+            website/downloads/WolfBox-Setup-*.exe
+            website/downloads/WolfBox-Setup.exe
+          if-no-files-found: error
+          retention-days: 30

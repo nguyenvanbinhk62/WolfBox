@@ -1,0 +1,25 @@
+# Build artifacts & caches
+.*-build/
+.venv/
+.venv-macos/
+.venv-linux/
+dist-macos/
+dist-linux/
+test-results/
+__pycache__/
+*.pyc
+*.pyo
+*.spec
+
+# Built binaries (do not bloat git repo)
+WolfBox.exe
+WolfBox-test.exe
+WolfBox-Setup.exe
+
+# Website & server deployment (managed separately from public app repo)
+website/
+server-deploy/
+
+# Secrets & signing keys (never push to GitHub)
+*.pem
+*.key

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2a6fd0"/><stop offset="1" stop-color="#10264f"/></linearGradient></defs>
+  <rect x="4" y="4" width="248" height="248" rx="58" fill="url(#g)" stroke="#5b9be6" stroke-width="3"/>
+  <path d="M54 40 L104 84 L128 78 L152 84 L202 40 L210 128 L188 166 L156 190 L128 220 L100 190 L68 166 L46 128 Z" fill="#cfe4fb"/>
+  <path d="M202 40 L210 128 L188 166 L156 190 L128 220 L128 78 L152 84 Z" fill="#8fbdf0"/>
+  <path d="M66 66 L94 91 L70 112 Z" fill="#173a75"/>
+  <path d="M190 66 L162 91 L186 112 Z" fill="#173a75"/>
+  <path d="M46 128 L92 150 L104 186 L100 190 L68 166 Z" fill="#ffffff"/>
+  <path d="M210 128 L164 150 L152 186 L156 190 L188 166 Z" fill="#dcebfc"/>
+  <path d="M76 122 L112 138 L106 148 L84 141 Z" fill="#0f2a57"/>
+  <path d="M180 122 L144 138 L150 148 L172 141 Z" fill="#0f2a57"/>
+  <circle cx="98" cy="139" r="5.5" fill="#5eeac4"/><circle cx="158" cy="139" r="5.5" fill="#5eeac4"/>
+  <path d="M111 188 L145 188 L138 204 L128 212 L118 204 Z" fill="#0f2a57"/>
+</svg>

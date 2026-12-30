@@ -1,0 +1,152 @@
+name: Build WolfBox (macOS Apple Silicon, macOS Intel, Linux x64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional version override (leave blank to read APP_VERSION from WolfBox.pyw)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - production
+    paths:
+      - 'WolfBox.pyw'
+      - 'liquid_glass_ui.py'
+      - 'keymapper.py'
+      - 'WolfBox.png'
+      - 'android_setup.py'
+      - 'boot_model.py'
+      - 'proxy_bridge.py'
+      - 'radio.py'
+      - 'updater.py'
+      - 'app_config.py'
+      - 'backgrounds.py'
+      - 'archive_safety.py'
+      - 'secret_store.py'
+      - 'installer/build-macos.sh'
+      - 'installer/build-linux.sh'
+      - 'installer/make_macos_icon.py'
+      - '.github/workflows/build-macos.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-macos:
+    name: Build macOS (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: AppleSilicon
+            os: macos-15
+            platform_key: macos_arm64
+          - label: Intel
+            os: macos-15-intel
+            platform_key: macos_x64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install official Python 3.12 (with built-in Tk 8.6, macOS 11+ compatible)
+        run: |
+          curl -fsSL -o /tmp/python-3.12.10-macos11.pkg https://www.python.org/ftp/python/3.12.10/python-3.12.10-macos11.pkg
+          sudo installer -pkg /tmp/python-3.12.10-macos11.pkg -target /
+          rm -f /tmp/python-3.12.10-macos11.pkg
+          PY_BIN="/Library/Frameworks/Python.framework/Versions/3.12/bin/python3.12"
+          echo "PYTHON_BIN=${PY_BIN}" >> "$GITHUB_ENV"
+          "${PY_BIN}" -c "import tkinter, sys, platform; print(sys.version, platform.machine(), 'Tk', tkinter.TkVersion)"
+          "${PY_BIN}" -m venv .venv-macos
+          echo "VENV_PY=${PWD}/.venv-macos/bin/python" >> "$GITHUB_ENV"
+          "${PWD}/.venv-macos/bin/python" -m pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Verify Liquid Glass UI bridge & Android SDK manifest on macOS
+        run: |
+          "${VENV_PY}" -c "import webview, liquid_glass_ui, keymapper, android_setup; pkgs = android_setup.resolve_packages(android_setup.REQUIRED_PACKAGES); print('MACOS_BRIDGE_OK', len(pkgs), 'pkgs')"
+
+      - name: Build WolfBox.app and .dmg (${{ matrix.label }})
+        env:
+          PYTHON_BIN: ${{ env.VENV_PY }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          sed -i '' 's/\r$//' installer/build-macos.sh
+          chmod +x installer/build-macos.sh
+          ./installer/build-macos.sh "${INPUT_VERSION}"
+
+      - name: Upload macOS DMG artifact (${{ matrix.label }})
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: WolfBox-macOS-${{ matrix.label }}
+          path: |
+            dist-macos/WolfBox-macOS-${{ matrix.label }}-*.dmg
+            dist-macos/WolfBox-macOS-${{ matrix.label }}.dmg
+            dist-macos/release-${{ matrix.platform_key }}.json
+          if-no-files-found: error
+          retention-days: 30
+
+  build-linux:
+    name: Build Linux (x64 .tar.gz + .deb)
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install Python 3 + Tk + WebKit2GTK + PyInstaller
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-tk python3-venv python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.0 xvfb x11-utils imagemagick binutils
+          python3 -c "import tkinter, gi, sys, platform; print(sys.version, platform.machine(), 'Tk', tkinter.TkVersion)"
+          python3 -m venv --system-site-packages .venv-linux
+          echo "VENV_PY=${PWD}/.venv-linux/bin/python" >> "$GITHUB_ENV"
+          "${PWD}/.venv-linux/bin/python" -m pip install -r requirements.txt -r requirements-build.txt
+
+      - name: Verify Liquid Glass UI bridge & Android SDK manifest on Linux
+        run: |
+          "${VENV_PY}" -c "import webview, gi, liquid_glass_ui, keymapper, android_setup; pkgs = android_setup.resolve_packages(android_setup.REQUIRED_PACKAGES); print('LINUX_BRIDGE_OK', len(pkgs), 'pkgs')"
+
+      - name: Build WolfBox Linux (.tar.gz + .deb)
+        env:
+          PYTHON_BIN: ${{ env.VENV_PY }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          sed -i 's/\r$//' installer/build-linux.sh
+          chmod +x installer/build-linux.sh
+          ./installer/build-linux.sh "${INPUT_VERSION}"
+
+      - name: Smoke-test Liquid Glass GUI on Xvfb (Linux)
+        run: |
+          mkdir -p /tmp/vd-linux-test
+          HOME=/tmp/vd-linux-test xvfb-run -a -s "-screen 0 1280x820x24" bash -c '
+            ./.linux-build/dist/WolfBox/WolfBox &
+            PID=$!
+            sleep 5
+            import -window root dist-linux/linux-liquid-glass-preview.png || true
+            kill -TERM "$PID" 2>/dev/null || true
+            wait "$PID" 2>/dev/null || true
+          '
+          if [ -f /tmp/vd-linux-test/.local/share/WolfBox/logs/liquid-ui-error.log ]; then
+            echo "LIQUID_UI_ERROR:"
+            cat /tmp/vd-linux-test/.local/share/WolfBox/logs/liquid-ui-error.log
+            exit 1
+          else
+            echo "LINUX_LIQUID_GLASS_GUI_OK (no fallback error log)"
+          fi
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: WolfBox-Linux-x64
+          path: |
+            dist-linux/WolfBox-Linux-x64-*.tar.gz
+            dist-linux/WolfBox-Linux-x64.tar.gz
+            dist-linux/WolfBox-Linux-x64-*.deb
+            dist-linux/WolfBox-Linux-x64.deb
+            dist-linux/release-linux_x64.json
+            dist-linux/linux-liquid-glass-preview.png
+          if-no-files-found: error
+          retention-days: 30

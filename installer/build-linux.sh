@@ -1,0 +1,215 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+BUILD_DIR="${PROJECT_ROOT}/.linux-build"
+DIST_DIR="${PROJECT_ROOT}/dist-linux"
+PYTHON_BIN="${PYTHON_BIN:-python3}"
+
+VERSION="${1:-}"
+if [[ -z "${VERSION}" ]]; then
+  VERSION="$("${PYTHON_BIN}" -c "import re, pathlib; m = re.search(r\"APP_VERSION\s*=\s*'([^']+)'\", pathlib.Path('${PROJECT_ROOT}/WolfBox.pyw').read_text(encoding='utf-8')); print(m.group(1))")"
+fi
+
+HOST_ARCH="$(uname -m)"
+if [[ "${HOST_ARCH}" != "x86_64" ]]; then
+  echo "Warning: building Linux package on ${HOST_ARCH}"
+fi
+
+echo "=== WolfBox Linux x64 Build ==="
+echo "Version      : ${VERSION}"
+echo "Architecture : ${HOST_ARCH}"
+
+rm -rf "${BUILD_DIR}"
+mkdir -p "${BUILD_DIR}" "${DIST_DIR}"
+
+ICON_SRC="${PROJECT_ROOT}/WolfBox.png"
+ICON_PNG="${BUILD_DIR}/WolfBox-icon.png"
+cp "${ICON_SRC}" "${ICON_PNG}"
+
+echo "=== 1. Dong goi WolfBox bang PyInstaller (--onedir) ==="
+cd "${PROJECT_ROOT}"
+"${PYTHON_BIN}" -m PyInstaller \
+  --noconfirm \
+  --clean \
+  --onedir \
+  --windowed \
+  --collect-data certifi \
+  --hidden-import liquid_glass_ui \
+  --hidden-import keymapper \
+  --hidden-import webview.platforms.gtk \
+  --collect-all webview \
+  --name WolfBox \
+  --add-data "${PROJECT_ROOT}/WolfBox.ico:." \
+  --add-data "${PROJECT_ROOT}/WolfBox.png:." \
+  --add-data "${PROJECT_ROOT}/WolfBox-ui.png:." \
+  --add-data "${PROJECT_ROOT}/WolfBox-glow.png:." \
+  --add-data "${ICON_PNG}:." \
+  --add-data "${PROJECT_ROOT}/README.md:." \
+  --add-data "${PROJECT_ROOT}/LICENSE:." \
+  --workpath "${BUILD_DIR}/work" \
+  --specpath "${BUILD_DIR}" \
+  --distpath "${BUILD_DIR}/dist" \
+  "${PROJECT_ROOT}/WolfBox.pyw"
+
+APP_DIR="${BUILD_DIR}/dist/WolfBox"
+chmod +x "${APP_DIR}/WolfBox"
+
+echo "=== 2. Kiem thu chay thu (headless self-test) ==="
+SELF_TEST_OUT="$("${APP_DIR}/WolfBox" --self-test)"
+echo "SELF_TEST: ${SELF_TEST_OUT}"
+"${PYTHON_BIN}" - "${SELF_TEST_OUT}" "${VERSION}" <<'PY'
+import json, sys
+data = json.loads(sys.argv[1])
+assert data['version'] == sys.argv[2], f"Version mismatch: {data}"
+assert data['abi'] == 'x86_64', f"ABI mismatch: {data}"
+assert data['model_count'] >= 100, f"Model count mismatch: {data}"
+assert data['platform'].startswith('linux'), f"Platform mismatch: {data}"
+print("LINUX_SELF_TEST_PASSED:", data['abi'], data['model_count'], "models")
+PY
+
+echo "=== 3. Tao goi pho thong .tar.gz ==="
+TAR_STAGE="${BUILD_DIR}/tar-staging/WolfBox-${VERSION}"
+mkdir -p "${TAR_STAGE}"
+cp -a "${APP_DIR}" "${TAR_STAGE}/app"
+cp "${ICON_PNG}" "${TAR_STAGE}/wolfbox.png"
+
+cat > "${TAR_STAGE}/install.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+INSTALL_DIR="${HOME}/.local/share/wolfbox-app"
+BIN_DIR="${HOME}/.local/bin"
+APPS_DIR="${HOME}/.local/share/applications"
+
+rm -rf "${INSTALL_DIR}"
+mkdir -p "${INSTALL_DIR}" "${BIN_DIR}" "${APPS_DIR}"
+cp -a "${SRC_DIR}/app/." "${INSTALL_DIR}/"
+cp "${SRC_DIR}/wolfbox.png" "${INSTALL_DIR}/wolfbox.png"
+chmod +x "${INSTALL_DIR}/WolfBox"
+
+ln -sf "${INSTALL_DIR}/WolfBox" "${BIN_DIR}/wolfbox"
+
+cat > "${APPS_DIR}/wolfbox.desktop" <<DESKTOP
+[Desktop Entry]
+Type=Application
+Name=WolfBox
+Comment=Android 14 & 16 Emulator Manager (Free Forever)
+Exec=${INSTALL_DIR}/WolfBox %U
+Icon=${INSTALL_DIR}/wolfbox.png
+Terminal=false
+Categories=Development;Utility;
+DESKTOP
+chmod 644 "${APPS_DIR}/wolfbox.desktop"
+
+echo "Da cai xong WolfBox vao ${INSTALL_DIR}"
+echo "Ban co the mo WolfBox tu menu ung dung hoac chay: ${INSTALL_DIR}/WolfBox"
+SH
+chmod +x "${TAR_STAGE}/install.sh"
+
+cat > "${TAR_STAGE}/uninstall.sh" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+rm -rf "${HOME}/.local/share/wolfbox-app"
+rm -f "${HOME}/.local/bin/wolfbox" "${HOME}/.local/share/applications/wolfbox.desktop"
+echo "Da go cai dat WolfBox. Du lieu may ao tai ~/WolfBox-AVD van duoc giu lai."
+SH
+chmod +x "${TAR_STAGE}/uninstall.sh"
+
+cat > "${TAR_STAGE}/Huong-dan-Linux.txt" <<'TXT'
+WOLFBOX CHO LINUX (x86_64) - HUONG DAN NHANH
+==============================================
+
+1. Cai dat nhanh (khong can quyen root):
+   ./install.sh
+   (Hoac chay truc tiep: ./app/WolfBox)
+
+2. Bat tang toc ao hoa KVM (bat buoc de chay Android Emulator):
+   sudo usermod -aG kvm "$USER"
+   Sau do dang xuat va dang nhap lai Linux.
+
+3. Mo WolfBox de ung dung tu dong tai va cai Android 14 & 16 goc tu Google.
+
+Ban sua doi cua: https://github.com/svfuns/Vietdroid
+Ban quyen: © 2026 Vietdroid.com
+TXT
+
+VERSIONED_TAR="${DIST_DIR}/WolfBox-Linux-x64-${VERSION}.tar.gz"
+LATEST_TAR="${DIST_DIR}/WolfBox-Linux-x64.tar.gz"
+rm -f "${VERSIONED_TAR}" "${LATEST_TAR}"
+tar -C "${BUILD_DIR}/tar-staging" -czf "${VERSIONED_TAR}" "WolfBox-${VERSION}"
+cp "${VERSIONED_TAR}" "${LATEST_TAR}"
+
+echo "=== 4. Tao goi cai dat .deb (Ubuntu / Debian / Mint) ==="
+DEB_ROOT="${BUILD_DIR}/deb-staging"
+mkdir -p \
+  "${DEB_ROOT}/DEBIAN" \
+  "${DEB_ROOT}/opt/wolfbox" \
+  "${DEB_ROOT}/usr/bin" \
+  "${DEB_ROOT}/usr/share/applications" \
+  "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps"
+
+cp -a "${APP_DIR}/." "${DEB_ROOT}/opt/wolfbox/"
+cp "${ICON_PNG}" "${DEB_ROOT}/usr/share/icons/hicolor/256x256/apps/wolfbox.png"
+ln -s /opt/wolfbox/WolfBox "${DEB_ROOT}/usr/bin/wolfbox"
+
+cat > "${DEB_ROOT}/usr/share/applications/wolfbox.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=WolfBox
+Comment=Android 14 & 16 Emulator Manager (Free Forever)
+Exec=/opt/wolfbox/WolfBox %U
+Icon=wolfbox
+Terminal=false
+Categories=Development;Utility;
+DESKTOP
+
+cat > "${DEB_ROOT}/DEBIAN/control" <<CONTROL
+Package: wolfbox
+Version: ${VERSION}
+Section: utils
+Priority: optional
+Architecture: amd64
+Recommends: python3-gi, gir1.2-gtk-3.0, gir1.2-webkit2-4.1 | gir1.2-webkit2-4.0
+Maintainer: WolfBox <wolfbox@localhost>
+Description: WolfBox - Lightweight Android 14 & 16 Emulator Manager
+ Free Forever Android 14 & 16 emulator manager with Liquid Glass UI, 122 Phone/Tablet/TV models,
+ independent storage & disk compacting, Root/Proxy support, and Ed25519 signed updates.
+CONTROL
+
+VERSIONED_DEB="${DIST_DIR}/WolfBox-Linux-x64-${VERSION}.deb"
+LATEST_DEB="${DIST_DIR}/WolfBox-Linux-x64.deb"
+rm -f "${VERSIONED_DEB}" "${LATEST_DEB}"
+dpkg-deb --build --root-owner-group "${DEB_ROOT}" "${VERSIONED_DEB}"
+cp "${VERSIONED_DEB}" "${LATEST_DEB}"
+
+TAR_SHA256="$(sha256sum "${VERSIONED_TAR}" | awk '{print $1}')"
+TAR_SIZE="$(stat -c%s "${VERSIONED_TAR}")"
+DEB_SHA256="$(sha256sum "${VERSIONED_DEB}" | awk '{print $1}')"
+DEB_SIZE="$(stat -c%s "${VERSIONED_DEB}")"
+
+"${PYTHON_BIN}" - "${DIST_DIR}/release-linux_x64.json" "${VERSION}" "$(basename "${VERSIONED_TAR}")" "${TAR_SHA256}" "${TAR_SIZE}" "$(basename "${VERSIONED_DEB}")" "${DEB_SHA256}" "${DEB_SIZE}" <<'PY'
+import json, os, pathlib, sys
+out_path, version, tar_name, tar_sha, tar_size, deb_name, deb_sha, deb_size = sys.argv[1:]
+payload = {
+    'platform': 'linux_x64',
+    'version': version,
+    'filename': tar_name,
+    'url': os.environ.get('DOWNLOAD_BASE', 'https://example.invalid/downloads') + f'/{tar_name}',
+    'sha256': tar_sha,
+    'size_bytes': int(tar_size),
+    'deb': {
+        'filename': deb_name,
+        'url': os.environ.get('DOWNLOAD_BASE', 'https://example.invalid/downloads') + f'/{deb_name}',
+        'sha256': deb_sha,
+        'size_bytes': int(deb_size),
+    },
+}
+pathlib.Path(out_path).write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+print('METADATA_WRITTEN:', out_path)
+PY
+
+echo "=== HOAN TAT LINUX ==="
+echo "TAR.GZ : ${VERSIONED_TAR} (${TAR_SIZE} bytes) SHA256=${TAR_SHA256}"
+echo "DEB    : ${VERSIONED_DEB} (${DEB_SIZE} bytes) SHA256=${DEB_SHA256}"
